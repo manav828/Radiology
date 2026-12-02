@@ -74,6 +74,7 @@ export interface ReportDraftState {
   positiveFindings: string;
   reportTitle: string;
   reportContent: string;
+  reportHtml: string;
   aiGeneratedContent: string;
   reviewWarnings: string[];
   isReviewed: boolean;

@@ -4,6 +4,7 @@ import { StudioProvider } from "./context/StudioContext";
 import { CreateReportPage } from "./pages/CreateReportPage";
 import { FinalReportPage } from "./pages/FinalReportPage";
 import { HomePage } from "./pages/HomePage";
+import { LibraryBrowsePage } from "./pages/LibraryBrowsePage";
 import { ManageLibraryPage } from "./pages/ManageLibraryPage";
 import { ModalityPage } from "./pages/ModalityPage";
 import { SettingsStoragePage } from "./pages/SettingsStoragePage";
@@ -15,6 +16,10 @@ export const App: React.FC = () => {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<HomePage />} />
+
+          {/* Common Filterable Template & Preset Screens */}
+          <Route path="/normal-templates" element={<LibraryBrowsePage kind="normal" />} />
+          <Route path="/positive-presets" element={<LibraryBrowsePage kind="positive" />} />
 
           {/* Library & System Routes */}
           <Route path="/library/upload" element={<UploadLibraryPage />} />

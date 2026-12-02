@@ -51,8 +51,6 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ pageTitle, children })
     setSidebarCollapsed(next);
   };
 
-  const activeSlug = slugFromModality(selectedModality ?? "xray");
-
   const go = (to: string) => {
     setMobileOpen(false);
     navigate(to);
@@ -179,18 +177,22 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ pageTitle, children })
           <div className="space-y-1">
             <button
               type="button"
-              onClick={() => go(`/${activeSlug}/normal`)}
+              onClick={() => go("/normal-templates")}
               title="Normal Templates"
-              className={navItemClass(location.pathname.endsWith("/normal"))}
+              className={navItemClass(
+                isActive("/normal-templates", true) || location.pathname.endsWith("/normal")
+              )}
             >
               <FileCheck2 className="h-[18px] w-[18px] shrink-0" />
               {!collapsed && <span>Normal Templates</span>}
             </button>
             <button
               type="button"
-              onClick={() => go(`/${activeSlug}/presets`)}
+              onClick={() => go("/positive-presets")}
               title="Positive Presets"
-              className={navItemClass(location.pathname.endsWith("/presets"))}
+              className={navItemClass(
+                isActive("/positive-presets", true) || location.pathname.endsWith("/presets")
+              )}
             >
               <Layers className="h-[18px] w-[18px] shrink-0" />
               {!collapsed && <span>Positive Presets</span>}

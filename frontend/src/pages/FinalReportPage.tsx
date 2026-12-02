@@ -12,15 +12,12 @@ import {
 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { LayoutShell } from "../components/LayoutShell";
+import { RichReportEditor } from "../components/RichReportEditor";
 import { useStudio } from "../context/StudioContext";
 import { MODALITY_BY_ID, modalityFromSlug, slugFromModality } from "../data/modalities";
 import { ApiError, api } from "../services/api";
-import {
-  exportDocxClientSide,
-  exportPdfClientSide,
-  safeDownloadFilename,
-  triggerBlobDownload,
-} from "../utils/offlineDocs";
+import { exportDocxClientSide, exportPdfClientSide } from "../utils/offlineDocs";
+import { plainTextToRichHtml } from "../utils/richText";
 
 export const FinalReportPage: React.FC = () => {
   const { modality: routeParam } = useParams<{ modality: string }>();
@@ -40,7 +37,6 @@ export const FinalReportPage: React.FC = () => {
   const modMeta = MODALITY_BY_ID[modalityId];
   const modSlug = slugFromModality(modalityId);
 
-  const [fontStyle, setFontStyle] = useState<"serif" | "sans">("serif");
   const [exporting, setExporting] = useState<"docx" | "pdf" | null>(null);
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -50,7 +46,6 @@ export const FinalReportPage: React.FC = () => {
     setSelectedModality(modalityId);
   }, [modalityId, setSelectedModality]);
 
-  // Warn before closing tab with unreviewed/unsaved edits
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (draft.hasUnsavedChanges && draft.reportContent.trim()) {
@@ -60,6 +55,11 @@ export const FinalReportPage: React.FC = () => {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [draft.hasUnsavedChanges, draft.reportContent]);
+
+  const effectiveHtml = useMemo(
+    () => draft.reportHtml || plainTextToRichHtml(draft.reportContent),
+    [draft.reportContent, draft.reportHtml]
+  );
 
   const sectionsDetected = useMemo(() => {
     const text = draft.reportContent;
@@ -84,7 +84,6 @@ export const FinalReportPage: React.FC = () => {
     !hasManualMarker;
 
   const handleTitleChange = (val: string) => {
-    // PRD Section 11: Any change made after review confirmation requires re-review
     updateDraft({
       reportTitle: val,
       isReviewed: false,
@@ -92,10 +91,10 @@ export const FinalReportPage: React.FC = () => {
     });
   };
 
-  const handleBodyChange = (val: string) => {
-    // PRD Section 11: Any change made after review confirmation requires re-review
+  const handleRichBodyChange = (nextHtml: string, nextPlain: string) => {
     updateDraft({
-      reportContent: val,
+      reportHtml: nextHtml,
+      reportContent: nextPlain,
       isReviewed: false,
       hasUnsavedChanges: true,
     });
@@ -151,30 +150,15 @@ export const FinalReportPage: React.FC = () => {
     setExporting(format);
 
     try {
-      if (user && backendReachable) {
-        const blob = await api.exportReportBinary(format, {
-          modality: modalityId,
-          title,
-          content,
-          reviewed: true,
-          report_id: draft.savedReportId,
-        });
-        triggerBlobDownload(blob, safeDownloadFilename(title, format));
-      } else if (format === "docx") {
-        await exportDocxClientSide(title, content, modalityId);
+      if (format === "docx") {
+        await exportDocxClientSide(title, content, modalityId, effectiveHtml);
       } else {
-        exportPdfClientSide(title, content, modalityId);
+        exportPdfClientSide(title, content, modalityId, effectiveHtml);
       }
       updateDraft({ hasUnsavedChanges: false });
-      toast(`${format.toUpperCase()} report downloaded.`, "success");
+      toast(`${format.toUpperCase()} report downloaded with formatting preserved.`, "success");
     } catch {
-      // Fallback cleanly to offline generator if server export fails
-      if (format === "docx") {
-        await exportDocxClientSide(title, content, modalityId);
-      } else {
-        exportPdfClientSide(title, content, modalityId);
-      }
-      toast(`${format.toUpperCase()} downloaded via offline exporter.`, "info");
+      toast(`Failed to generate ${format.toUpperCase()} document.`, "error");
     } finally {
       setExporting(null);
     }
@@ -205,6 +189,7 @@ export const FinalReportPage: React.FC = () => {
         updateDraft({
           reportTitle: res.report_title,
           reportContent: res.report_content,
+          reportHtml: plainTextToRichHtml(res.report_content),
           aiGeneratedContent: res.report_content,
           reviewWarnings: res.review_warnings ?? [],
           isReviewed: false,
@@ -231,7 +216,7 @@ export const FinalReportPage: React.FC = () => {
           <h1 className="mt-4 text-xl font-bold text-[#11222D]">No Active Report Selected</h1>
           <p className="mt-2 text-sm text-[#485B68]">
             Choose a Normal Template, Positive Preset, or Make Your Own Report from the{" "}
-            {modMeta.name} workspace to open the report editor.
+            {modMeta.name} workspace to open the Word report editor.
           </p>
           <button
             type="button"
@@ -267,9 +252,21 @@ export const FinalReportPage: React.FC = () => {
         </button>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-md border border-[#DCE4EA] bg-white px-2.5 py-1 font-mono font-semibold text-[#0E6F73]">
-            {modMeta.code} · {modMeta.name}
-          </span>
+          {[
+            ["TECHNIQUE", sectionsDetected.technique],
+            ["FINDINGS", sectionsDetected.findings],
+            ["IMPRESSION", sectionsDetected.impression],
+          ].map(([name, present]) => (
+            <span
+              key={String(name)}
+              className={`hidden items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] font-medium sm:inline-flex ${
+                present ? "bg-[#EAF4F4] text-[#0E6F73]" : "bg-[#F5F7F9] text-[#70828F]"
+              }`}
+            >
+              {present && <CheckCircle2 className="h-3 w-3" />}
+              {name}
+            </span>
+          ))}
           <span
             className={`rounded-md px-2.5 py-1 font-semibold ${
               draft.isReviewed
@@ -282,7 +279,7 @@ export const FinalReportPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Review Warnings (Separate from Report Content per PRD Section 9) */}
+      {/* Review Warnings */}
       {draft.reviewWarnings.length > 0 && (
         <div
           role="region"
@@ -306,118 +303,54 @@ export const FinalReportPage: React.FC = () => {
       )}
 
       {hasSamplePlaceholder && (
-        <div className="no-print mt-4 flex items-start gap-2.5 rounded-xl border border-[#F1E2BE] bg-[#FFFDF5] px-4 py-3 text-xs text-[#7D5211]">
+        <div className="no-print mt-3 flex items-start gap-2.5 rounded-xl border border-[#F1E2BE] bg-[#FFFDF5] px-4 py-2.5 text-xs text-[#7D5211]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6312]" />
           <span>
-            This draft originated from a sample template containing placeholder text. Replace any
-            sample brackets with verified findings prior to clinical sign-off.
+            Sample template placeholder: replace bracketed notes with verified findings prior to
+            clinical sign-off.
           </span>
         </div>
       )}
 
-      {/* A4 Document Sheet */}
-      <div className="print-paper mx-auto mt-5 max-w-[840px] rounded-2xl border border-[#DCE4EA] bg-white p-6 shadow-sm sm:p-10">
-        {/* Document Header */}
-        <div className="flex flex-col justify-between gap-4 border-b border-[#DCE4EA] pb-5 sm:flex-row sm:items-start">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0E6F73]">
-                {modMeta.name} Diagnostic Report
-              </span>
-              <span className="rounded bg-[#F5F7F9] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#485B68]">
-                {draft.workflowOrigin === "ai"
-                  ? "AI-Assisted Draft"
-                  : draft.workflowOrigin === "positive"
-                    ? "Positive Preset"
-                    : draft.workflowOrigin === "manual"
-                      ? "Manual Reconciliation"
-                      : "Normal Template"}
-              </span>
+      {/* Word-Like Rich Document Editor */}
+      <div className="mt-4">
+        <RichReportEditor
+          htmlValue={effectiveHtml}
+          onChange={handleRichBodyChange}
+          titleSlot={
+            <div className="mb-5 border-b border-[#DCE4EA] pb-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0E6F73]">
+                  {modMeta.name} Diagnostic Report
+                </span>
+                <span className="rounded bg-[#F5F7F9] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#485B68]">
+                  {draft.workflowOrigin === "ai"
+                    ? "AI-Assisted Draft"
+                    : draft.workflowOrigin === "positive"
+                      ? "Positive Preset"
+                      : draft.workflowOrigin === "manual"
+                        ? "Manual Reconciliation"
+                        : "Normal Template"}
+                </span>
+              </div>
+              <label htmlFor="final-report-title" className="sr-only">
+                Editable Report Title
+              </label>
+              <input
+                id="final-report-title"
+                type="text"
+                value={draft.reportTitle}
+                onChange={(e) => handleTitleChange(e.target.value)}
+                className="mt-1.5 w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-xl font-bold tracking-tight text-[#11222D] hover:border-[#DCE4EA] focus:border-[#0E6F73] focus:bg-white sm:text-2xl"
+                placeholder="Enter Report Title…"
+              />
             </div>
-
-            <label htmlFor="final-report-title" className="sr-only">
-              Editable Report Title
-            </label>
-            <input
-              id="final-report-title"
-              type="text"
-              value={draft.reportTitle}
-              onChange={(e) => handleTitleChange(e.target.value)}
-              className="mt-2 w-full rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-xl font-bold tracking-tight text-[#11222D] hover:border-[#DCE4EA] focus:border-[#0E6F73] focus:bg-white sm:text-2xl"
-              placeholder="Enter Report Title…"
-            />
-          </div>
-
-          <div className="no-print flex shrink-0 items-center gap-2">
-            <div className="inline-flex rounded-lg border border-[#DCE4EA] bg-[#F8FAFB] p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setFontStyle("serif")}
-                className={`rounded-md px-2.5 py-1 font-medium ${
-                  fontStyle === "serif" ? "bg-white text-[#11222D] shadow-xs" : "text-[#70828F]"
-                }`}
-              >
-                Serif Paper
-              </button>
-              <button
-                type="button"
-                onClick={() => setFontStyle("sans")}
-                className={`rounded-md px-2.5 py-1 font-medium ${
-                  fontStyle === "sans" ? "bg-white text-[#11222D] shadow-xs" : "text-[#70828F]"
-                }`}
-              >
-                Clinical Sans
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Section Indicators */}
-        <div className="no-print mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EDF1F4] pb-3 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-[#70828F]">Detected sections:</span>
-            {[
-              ["TECHNIQUE", sectionsDetected.technique],
-              ["FINDINGS", sectionsDetected.findings],
-              ["IMPRESSION", sectionsDetected.impression],
-            ].map(([name, present]) => (
-              <span
-                key={String(name)}
-                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono font-medium ${
-                  present
-                    ? "bg-[#EAF4F4] text-[#0E6F73]"
-                    : "bg-[#F5F7F9] text-[#70828F]"
-                }`}
-              >
-                {present && <CheckCircle2 className="h-3 w-3" />}
-                {name}
-              </span>
-            ))}
-          </div>
-          <span className="font-mono text-[#70828F]">
-            {draft.reportContent.trim() ? draft.reportContent.trim().split(/\s+/).length : 0} words
-          </span>
-        </div>
-
-        {/* Editable Report Body */}
-        <div className="mt-4">
-          <label htmlFor="final-report-body" className="sr-only">
-            Final report content
-          </label>
-          <textarea
-            id="final-report-body"
-            rows={19}
-            value={draft.reportContent}
-            onChange={(e) => handleBodyChange(e.target.value)}
-            className={`min-h-[460px] w-full resize-y rounded-xl border border-transparent bg-transparent p-2 text-[15px] leading-[1.8] text-[#182630] hover:border-[#E5ECEF] focus:border-[#0E6F73] focus:bg-[#FCFDFE] ${
-              fontStyle === "serif" ? "font-serif" : "font-sans"
-            }`}
-          />
-        </div>
+          }
+        />
       </div>
 
       {/* Clinician Sign-Off Gate & Export Controls */}
-      <div className="no-print mx-auto mt-5 max-w-[840px] rounded-2xl border border-[#DCE4EA] bg-white p-5 sm:p-6">
+      <div className="no-print mt-5 rounded-2xl border border-[#DCE4EA] bg-white p-5 sm:p-6">
         <label className="flex cursor-pointer items-start gap-3">
           <input
             type="checkbox"
@@ -509,10 +442,6 @@ export const FinalReportPage: React.FC = () => {
             )}
           </div>
         </div>
-
-        <p className="mt-3 text-[11px] text-[#70828F]">
-          Exports reproduce the exact reviewed report title and content above without modification.
-        </p>
       </div>
     </LayoutShell>
   );

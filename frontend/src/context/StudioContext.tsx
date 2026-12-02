@@ -21,6 +21,7 @@ import {
   setSavedModality,
   setSessionToken,
 } from "../utils/storage";
+import { plainTextToRichHtml } from "../utils/richText";
 
 interface ToastMessage {
   id: number;
@@ -36,6 +37,7 @@ const EMPTY_DRAFT: ReportDraftState = {
   positiveFindings: "",
   reportTitle: "",
   reportContent: "",
+  reportHtml: "",
   aiGeneratedContent: "",
   reviewWarnings: [],
   isReviewed: false,
@@ -335,6 +337,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         positiveFindings: "",
         reportTitle: item.title,
         reportContent: item.content,
+        reportHtml: plainTextToRichHtml(item.content),
         aiGeneratedContent: "",
         reviewWarnings: [],
         isReviewed: false,

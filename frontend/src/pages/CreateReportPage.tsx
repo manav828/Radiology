@@ -16,6 +16,7 @@ import { useStudio } from "../context/StudioContext";
 import { MODALITY_BY_ID, modalityFromSlug, slugFromModality } from "../data/modalities";
 import { ApiError, api } from "../services/api";
 import { LibraryItem } from "../types";
+import { plainTextToRichHtml } from "../utils/richText";
 
 export const CreateReportPage: React.FC = () => {
   const { modality: routeParam } = useParams<{ modality: string }>();
@@ -124,6 +125,7 @@ export const CreateReportPage: React.FC = () => {
           workflowOrigin: "ai",
           reportTitle: res.report_title,
           reportContent: res.report_content,
+          reportHtml: plainTextToRichHtml(res.report_content),
           aiGeneratedContent: res.report_content,
           reviewWarnings: res.review_warnings ?? [],
           isReviewed: false,
@@ -181,6 +183,7 @@ export const CreateReportPage: React.FC = () => {
       reportTitle:
         draft.reportTitle.trim() || draft.selectedTemplate?.title || `${modMeta.name} Report`,
       reportContent: combined,
+      reportHtml: plainTextToRichHtml(combined),
       reviewWarnings: findings
         ? [
             "Manual drafting mode: AI did not reconcile these findings. Integrate the positive findings into FINDINGS & IMPRESSION, remove contradicted normal sentences, and delete the bracketed marker before export.",
