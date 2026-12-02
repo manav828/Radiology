@@ -27,14 +27,21 @@ def system_status(db: Session = Depends(get_db)):
     settings = get_settings()
     normal_count = db.scalar(select(func.count(NormalTemplate.id))) or 0
     positive_count = db.scalar(select(func.count(PositivePreset.id))) or 0
+    has_gemini = bool(settings.gemini_api_key.strip())
+    has_openai = bool(settings.openai_api_key.strip())
+    ai_model = (
+        settings.gemini_model
+        if has_gemini
+        else (settings.openai_model if has_openai else "Not configured")
+    )
     return SystemStatusOut(
         app_name=settings.app_name,
         version=settings.app_version,
         environment=settings.environment,
         database_connected=True,
         database_dialect=engine.dialect.name,
-        ai_configured=bool(settings.openai_api_key.strip()),
-        ai_model=settings.openai_model if settings.openai_api_key.strip() else "Not configured",
+        ai_configured=has_gemini or has_openai,
+        ai_model=ai_model,
         cloud_storage_enabled=settings.cloud_storage_enabled,
         cloud_storage_provider=settings.cloud_storage_provider,
         encryption_at_rest=True,

@@ -29,6 +29,7 @@ export const CreateReportPage: React.FC = () => {
     startWorkflowWithTemplate,
     updateDraft,
     user,
+    systemStatus,
     backendReachable,
     setAuthModalOpen,
     toast,
@@ -95,7 +96,8 @@ export const CreateReportPage: React.FC = () => {
       return;
     }
 
-    if (!user) {
+    const authRequired = systemStatus?.auth_required !== false;
+    if (authRequired && !user) {
       setGenError({
         kind: "auth",
         message:

@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     openai_base_url: str = ""
 
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-flash-latest"
+
     cloud_storage_enabled: bool = False
     cloud_storage_provider: str = "none"
 

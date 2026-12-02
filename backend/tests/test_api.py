@@ -189,19 +189,25 @@ def test_ai_generation_unconfigured_and_mocked_success(client: TestClient):
     headers = {"Authorization": f"Bearer {token}"}
 
     # Unconfigured returns honest status without faking AI
-    res_unconf = client.post(
-        "/api/reports/generate",
-        headers=headers,
-        json={
-            "modality": "xray",
-            "report_title": "Chest X-Ray PA View",
-            "edited_normal_template": "FINDINGS:\nLung fields are clear bilaterally.",
-            "positive_findings": "Right lower zone consolidation.",
-        },
-    )
-    assert res_unconf.status_code == 200
-    assert res_unconf.json()["status"] == "unconfigured"
-    assert res_unconf.json()["error_code"] == "AI_NOT_CONFIGURED"
+    with patch("app.services.ai_engine.get_settings") as mock_unconf:
+        su = mock_unconf.return_value
+        su.gemini_api_key = ""
+        su.openai_api_key = ""
+        su.openai_model = "gpt-4o-mini"
+        su.gemini_model = "gemini-flash-latest"
+        res_unconf = client.post(
+            "/api/reports/generate",
+            headers=headers,
+            json={
+                "modality": "xray",
+                "report_title": "Chest X-Ray PA View",
+                "edited_normal_template": "FINDINGS:\nLung fields are clear bilaterally.",
+                "positive_findings": "Right lower zone consolidation.",
+            },
+        )
+        assert res_unconf.status_code == 200
+        assert res_unconf.json()["status"] == "unconfigured"
+        assert res_unconf.json()["error_code"] == "AI_NOT_CONFIGURED"
 
     # Mocked OpenAI response verifies fixed prompt integration & separate warnings
     mock_choice = MagicMock()
@@ -217,6 +223,7 @@ def test_ai_generation_unconfigured_and_mocked_success(client: TestClient):
         "app.services.ai_engine.AsyncOpenAI"
     ) as mock_openai:
         s = mock_settings.return_value
+        s.gemini_api_key = ""
         s.openai_api_key = "sk-test-123"
         s.openai_model = "gpt-4o-mini"
         s.openai_base_url = ""

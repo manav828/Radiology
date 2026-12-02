@@ -43,6 +43,7 @@ export interface SystemStatus {
   environment: string;
   database_connected: boolean;
   database_dialect: string;
+  auth_required?: boolean;
   ai_configured: boolean;
   ai_model: string;
   cloud_storage_enabled: boolean;

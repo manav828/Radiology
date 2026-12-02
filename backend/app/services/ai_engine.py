@@ -4,6 +4,7 @@ import json
 import uuid
 from dataclasses import dataclass
 
+import httpx
 from openai import AsyncOpenAI
 from sqlalchemy.orm import Session
 
@@ -69,6 +70,56 @@ def _record_ai_event(
     db.commit()
 
 
+async def _call_gemini(
+    api_key: str,
+    model_name: str,
+    system_message: str,
+    user_payload: str,
+) -> tuple[dict, str]:
+    candidates_to_try = []
+    for m in (model_name, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-lite-latest"):
+        if m and m not in candidates_to_try:
+            candidates_to_try.append(m)
+
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_message}]},
+        "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    last_exc: Exception | None = None
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        for candidate_model in candidates_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+            resp = await client.post(
+                url,
+                headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+                json=payload,
+            )
+            if resp.status_code in (404, 429, 503):
+                last_exc = httpx.HTTPStatusError(
+                    f"Transient {resp.status_code}", request=resp.request, response=resp
+                )
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise ValueError("Gemini returned no candidates.")
+            parts = (candidates[0].get("content") or {}).get("parts") or []
+            raw_text = "".join(str(p.get("text") or "") for p in parts).strip()
+            if not raw_text:
+                raise ValueError("Gemini returned empty text.")
+            return json.loads(raw_text), candidate_model
+
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("No Gemini model available.")
+
+
 async def generate_structured_report(
     db: Session,
     *,
@@ -79,9 +130,10 @@ async def generate_structured_report(
 ) -> AIGenerationResult:
     settings = get_settings()
     request_id = f"aireq_{uuid.uuid4().hex[:16]}"
-    model_name = settings.openai_model or "gpt-4o-mini"
+    gemini_key = settings.gemini_api_key.strip()
+    openai_key = settings.openai_api_key.strip()
 
-    if not settings.openai_api_key.strip():
+    if not gemini_key and not openai_key:
         _record_ai_event(
             db,
             request_id=request_id,
@@ -99,17 +151,11 @@ async def generate_structured_report(
             prompt_version=PROMPT_VERSION,
             error_code="AI_NOT_CONFIGURED",
             message=(
-                "Backend AI engine is not configured (OPENAI_API_KEY is not set on the server). "
+                "Backend AI engine is not configured (GEMINI_API_KEY / OPENAI_API_KEY is not set on the server). "
                 "Your template edits and positive findings have been preserved so you can retry once configured "
                 "or continue in manual editing mode."
             ),
         )
-
-    client_kwargs = {"api_key": settings.openai_api_key.strip()}
-    if settings.openai_base_url.strip():
-        client_kwargs["base_url"] = settings.openai_base_url.strip()
-
-    client = AsyncOpenAI(**client_kwargs)
 
     system_message = f"{FIXED_PRD_PROMPT}\n\n{MANDATORY_CLINICAL_INSTRUCTIONS}"
     user_payload = (
@@ -119,19 +165,30 @@ async def generate_structured_report(
         f"<POSITIVE_FINDINGS_DATA>\n{positive_findings}\n</POSITIVE_FINDINGS_DATA>"
     )
 
+    model_name = settings.gemini_model if gemini_key else (settings.openai_model or "gpt-4o-mini")
+
     try:
-        completion = await client.chat.completions.create(
-            model=model_name,
-            temperature=0.1,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_message},
-                {"role": "user", "content": user_payload},
-            ],
-            timeout=45.0,
-        )
-        raw_content = completion.choices[0].message.content or "{}"
-        parsed = json.loads(raw_content)
+        if gemini_key:
+            parsed, model_name = await _call_gemini(
+                gemini_key, model_name, system_message, user_payload
+            )
+        else:
+            client_kwargs = {"api_key": openai_key}
+            if settings.openai_base_url.strip():
+                client_kwargs["base_url"] = settings.openai_base_url.strip()
+            client = AsyncOpenAI(**client_kwargs)
+            completion = await client.chat.completions.create(
+                model=model_name,
+                temperature=0.1,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": system_message},
+                    {"role": "user", "content": user_payload},
+                ],
+                timeout=45.0,
+            )
+            raw_content = completion.choices[0].message.content or "{}"
+            parsed = json.loads(raw_content)
 
         generated_title = str(parsed.get("report_title") or report_title).strip()
         generated_body = str(parsed.get("report_content") or "").strip()
