@@ -1,0 +1,33 @@
+# Dependencies & builds
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets, local keys, and local SQLite databases (CRITICAL: never commit secrets or clinical DBs)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+.jwt_secret
+.fernet_key
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
