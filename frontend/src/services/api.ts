@@ -45,6 +45,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (res.status === 204) {
     return undefined as T;
   }
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new ApiError(res.status, "Backend API server is not connected.");
+  }
   return (await res.json()) as T;
 }
 

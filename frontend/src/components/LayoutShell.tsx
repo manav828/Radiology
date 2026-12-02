@@ -264,7 +264,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ pageTitle, children })
                   ? "Backend Authenticated"
                   : backendReachable
                     ? "Local Mode (Sign in)"
-                    : "Offline Local Mode"}
+                    : "Local Browser Mode"}
               </span>
             </div>
             <p className="mt-1 text-[#70828F]">
@@ -382,7 +382,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ pageTitle, children })
                 ) : (
                   <WifiOff className="h-3.5 w-3.5 text-[#9A6312]" />
                 )}
-                <span>{backendReachable ? "Server Ready" : "Offline Mode"}</span>
+                <span>{backendReachable ? "Server Ready" : "Local Browser Mode"}</span>
               </span>
 
               {user ? (

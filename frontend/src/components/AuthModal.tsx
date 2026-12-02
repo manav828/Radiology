@@ -4,7 +4,7 @@ import { useStudio } from "../context/StudioContext";
 import { ApiError, api } from "../services/api";
 
 export const AuthModal: React.FC = () => {
-  const { authModalOpen, setAuthModalOpen, login, systemStatus } = useStudio();
+  const { authModalOpen, setAuthModalOpen, login, systemStatus, backendReachable } = useStudio();
   const [username, setUsername] = useState("radiologist");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +98,18 @@ export const AuthModal: React.FC = () => {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 px-6 py-5">
+          {!backendReachable && (
+            <div className="rounded-lg border border-[#DCE4EA] bg-[#F8FAFB] px-3.5 py-3 text-xs leading-relaxed text-[#485B68]">
+              <p className="font-semibold text-[#11222D]">Standalone Presentation Mode</p>
+              <p className="mt-1">
+                No backend server is connected to this host. All modality workspaces, local template
+                uploads (.docx), editing, and Word/PDF exports work directly in your browser. Run{" "}
+                <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px]">.\start.ps1</code>{" "}
+                locally when you want database login and server features.
+              </p>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg border border-[#FECDCA] bg-[#FEF3F2] px-3.5 py-2.5 text-xs text-[#B42318]">
               {error}
@@ -137,7 +149,7 @@ export const AuthModal: React.FC = () => {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !backendReachable}
             className="min-h-[42px] w-full rounded-lg bg-[#0E6F73] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0A585C] disabled:opacity-50"
           >
             {loading ? "Authenticating…" : "Sign In"}
